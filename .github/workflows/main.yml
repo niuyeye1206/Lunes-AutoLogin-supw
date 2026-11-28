@@ -22,6 +22,13 @@ jobs:
         env:
           ACCOUNTS_BATCH: ${{ secrets.ACCOUNTS_BATCH }}
         run: python login.py
+      - name: 上传失败截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: ignore
       - name: Commit timestamp
         if: always()
         env:
