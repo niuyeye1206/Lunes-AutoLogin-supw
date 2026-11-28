@@ -21,7 +21,7 @@ EMAIL_SEL = "#email"
 PASS_SEL = "#password"
 SUBMIT_SEL = 'button.submit-btn[type="submit"]'
 LOGOUT_SEL = 'a[href="/logout"].action-btn.ghost'
-NOW_MANAGING_XPATH = 'xpath=//p[contains(normalize-space(.), "Now managing")]'
+NOW_MANAGING_XPATH = 'xpath=//*[contains(translate(normalize-space(.), "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"), "now managing")]'
 SERVER_CARD_LINK_SEL = 'a.server-card[href^="/servers/"]'
 
 
