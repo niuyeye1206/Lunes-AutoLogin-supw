@@ -183,10 +183,10 @@ def _find_server_id_and_go_server_page(sb: SB) -> Tuple[Optional[str], bool]:
         return server_id, False
 
 
-def _post_login_visit_then_logout(sb: SB) -> Tuple[Optional[str], bool]:
+def _post_login_visit_then_logout(sb: SB) -> Tuple[Optional[str], bool, bool]:
     server_id, entered_ok = _find_server_id_and_go_server_page(sb)
     if not entered_ok:
-        return server_id, False
+        return server_id, False, False
 
     stay1 = random.randint(4, 6)
     print(f"⏳ 服务器页停留 {stay1} 秒...")
@@ -198,7 +198,7 @@ def _post_login_visit_then_logout(sb: SB) -> Tuple[Optional[str], bool]:
         sb.wait_for_element_visible("body", timeout=30)
     except Exception:
         screenshot(sb, f"back_home_failed_{int(time.time())}.png")
-        return server_id, False
+        return server_id, True, False
 
     stay2 = random.randint(3, 5)
     print(f"⏳ 首页停留 {stay2} 秒...")
@@ -211,19 +211,19 @@ def _post_login_visit_then_logout(sb: SB) -> Tuple[Optional[str], bool]:
         time.sleep(2)
         url_now = (sb.get_current_url() or "").lower()
         if "/login" in url_now or "/logout" in url_now:
-            return server_id, True
+            return server_id, True, True
         # 兜底：检查登录表单是否出现
         if sb.is_element_visible(EMAIL_SEL):
-            return server_id, True
+            return server_id, True, True
         screenshot(sb, f"logout_verify_failed_{int(time.time())}.png")
-        return server_id, False
+        return server_id, True, False
     except Exception as e:
         print(f"⚠️ 退出异常：{e}")
         screenshot(sb, f"logout_error_{int(time.time())}.png")
-        return server_id, False
+        return server_id, True, False
 
 
-def login_then_flow_one_account(email: str, password: str) -> Tuple[str, Optional[str], bool, str, Optional[str], bool]:
+def login_then_flow_one_account(email: str, password: str) -> Tuple[str, Optional[str], bool, str, Optional[str], bool, bool]:
     with SB(uc=True, locale="en", test=True) as sb:
         print("🚀 浏览器启动（UC Mode）")
         sb.uc_open_with_reconnect(LOGIN_URL, reconnect_time=5.0)
@@ -235,7 +235,7 @@ def login_then_flow_one_account(email: str, password: str) -> Tuple[str, Optiona
             sb.wait_for_element_visible(SUBMIT_SEL, timeout=25)
         except Exception:
             url_now = sb.get_current_url() or ""
-            return "FAIL", None, _has_cf_clearance(sb), url_now, None, False
+            return "FAIL", None, _has_cf_clearance(sb), url_now, None, False, False
 
         sb.clear(EMAIL_SEL)
         sb.type(EMAIL_SEL, email)
@@ -260,16 +260,16 @@ def login_then_flow_one_account(email: str, password: str) -> Tuple[str, Optiona
             time.sleep(1)
 
         if not logged_in:
-            return "FAIL", welcome_text, has_cf, current_url, None, False
+            return "FAIL", welcome_text, has_cf, current_url, None, False, False
 
-        server_id, logout_ok = _post_login_visit_then_logout(sb)
+        server_id, entered_ok, logout_ok = _post_login_visit_then_logout(sb)
 
         try:
             current_url = (sb.get_current_url() or "").strip()
         except Exception:
             pass
 
-        return "OK", welcome_text, has_cf, current_url, server_id, logout_ok
+        return "OK", welcome_text, has_cf, current_url, server_id, entered_ok, logout_ok
 
 
 def main():
@@ -297,7 +297,7 @@ def main():
             print("=" * 70)
 
             try:
-                status, welcome_text, has_cf, url_now, server_id, logout_ok = login_then_flow_one_account(
+                status, welcome_text, has_cf, url_now, server_id, entered_ok, logout_ok = login_then_flow_one_account(
                     email, password
                 )
 
@@ -309,6 +309,7 @@ def main():
                         f"✅ Lunes BetaDash 登录成功\n"
                         f"账号：{safe_email}\n"
                         f"server_id：{server_id or '未提取到'}\n"
+                        f"服务器页：{'✅ 已确认' if entered_ok else '❌ 未确认'}\n"
                         f"welcome：{welcome_text or '未读取到'}\n"
                         f"退出：{'✅ 成功' if logout_ok else '❌ 失败'}\n"
                         f"当前页：{url_now}\n"
