@@ -21,7 +21,9 @@ EMAIL_SEL = "#email"
 PASS_SEL = "#password"
 SUBMIT_SEL = 'button.submit-btn[type="submit"]'
 LOGOUT_SEL = 'a[href="/logout"].action-btn.ghost'
-NOW_MANAGING_XPATH = 'xpath=//*[contains(translate(normalize-space(.), "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"), "now managing")]'
+# 服务器页主标题 "Manage Server"，确认页面已加载。
+# 注意："NOW MANAGING" 是装饰性标签，不在 DOM 文本里（XPath 查不到），别用它。
+MANAGE_SERVER_XPATH = 'xpath=//*[contains(translate(normalize-space(.), "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"), "manage server")]'
 SERVER_CARD_LINK_SEL = 'a.server-card[href^="/servers/"]'
 
 
@@ -176,7 +178,17 @@ def _find_server_id_and_go_server_page(sb: SB) -> Tuple[Optional[str], bool]:
         server_url = SERVER_URL_TPL.format(server_id=server_id)
         print(f"🧭 server_id={server_id}，打开：{server_url}")
         sb.open(server_url)
-        sb.wait_for_element_visible(NOW_MANAGING_XPATH, timeout=30)
+        # 先等服务器页主标题 "Manage Server"（确认页面已加载）
+        try:
+            sb.wait_for_element_visible(MANAGE_SERVER_XPATH, timeout=30)
+        except Exception:
+            # 标题文本查不到时，退到 URL + 页面加载确认
+            # （页面本身已打开，前面截图证实能正常渲染）
+            print("⚠️ 未找到 Manage Server 标题，改用 URL 确认")
+            sb.wait_for_element_visible("body", timeout=10)
+            url_now = (sb.get_current_url() or "").strip()
+            if f"/servers/{server_id}" not in url_now:
+                raise RuntimeError(f"不在服务器页，当前页：{url_now}")
         return server_id, True
     except Exception:
         screenshot(sb, f"goto_server_failed_{int(time.time())}.png")
