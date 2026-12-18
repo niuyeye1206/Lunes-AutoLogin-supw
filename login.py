@@ -141,12 +141,45 @@ def _is_logged_in(sb: SB) -> Tuple[bool, Optional[str]]:
                 return True, welcome_text
     except Exception:
         pass
+    # hero-title 选择器已过期时，兜底从标题里找 Welcome 文本（只影响通知展示）
+    try:
+        txt = sb.execute_script(
+            "return Array.from(document.querySelectorAll('h1,h2'))"
+            ".map(e=>e.innerText||'').find(t=>/welcome/i.test(t)) || ''"
+        )
+        if txt:
+            welcome_text = txt.strip()
+    except Exception:
+        pass
     try:
         if sb.is_element_visible(LOGOUT_SEL):
             return True, welcome_text
     except Exception:
         pass
     return False, welcome_text
+
+
+ANNOUNCEMENT_GOT_IT_XPATH = 'xpath=//button[contains(normalize-space(.), "Got it")]'
+
+
+def _dismiss_announcement(sb: SB) -> bool:
+    """关闭登录后弹出的公告弹窗（如 2026-12-17 的公告）。
+
+    弹窗不关，背景页被遮罩，服务器卡片 wait_for_element_visible 超时，
+    表现为 server_id 未提取到 / 服务器页未确认。
+    """
+    for _ in range(3):
+        try:
+            if sb.is_element_visible(ANNOUNCEMENT_GOT_IT_XPATH):
+                print("📢 检测到公告弹窗，点击 Got it 关闭")
+                sb.click(ANNOUNCEMENT_GOT_IT_XPATH)
+                time.sleep(1.5)
+                return True
+        except Exception as e:
+            print(f"⚠️ 关闭公告弹窗异常：{e}")
+            return False
+        time.sleep(1)
+    return False
 
 
 def _extract_server_id_from_href(href: str) -> Optional[str]:
@@ -157,16 +190,26 @@ def _extract_server_id_from_href(href: str) -> Optional[str]:
 
 
 def _find_server_id_and_go_server_page(sb: SB) -> Tuple[Optional[str], bool]:
+    _dismiss_announcement(sb)
+    href = ""
     try:
         sb.wait_for_element_visible(SERVER_CARD_LINK_SEL, timeout=25)
-    except Exception:
-        screenshot(sb, f"server_card_not_found_{int(time.time())}.png")
-        return None, False
-
-    try:
         href = sb.get_attribute(SERVER_CARD_LINK_SEL, "href") or ""
     except Exception:
-        href = ""
+        # 卡片不可见时再关一次弹窗，并直接从 DOM 提取 /servers/<id> 链接兜底
+        _dismiss_announcement(sb)
+        try:
+            href = sb.execute_script(
+                "const a=document.querySelector('a[href^=\"/servers/\"]');"
+                "return a ? a.getAttribute('href') : '';"
+            ) or ""
+            if href:
+                print(f"🧭 DOM 兜底提取到服务器链接：{href}")
+        except Exception:
+            href = ""
+        if not href:
+            screenshot(sb, f"server_card_not_found_{int(time.time())}.png")
+            return None, False
 
     server_id = _extract_server_id_from_href(href)
     if not server_id:
@@ -195,10 +238,29 @@ def _find_server_id_and_go_server_page(sb: SB) -> Tuple[Optional[str], bool]:
         return server_id, False
 
 
+def _do_logout(sb: SB) -> bool:
+    try:
+        print(f"🚪 退出：{LOGOUT_URL}")
+        sb.open(LOGOUT_URL)
+        time.sleep(2)
+        url_now = (sb.get_current_url() or "").lower()
+        if "/login" in url_now or "/logout" in url_now:
+            return True
+        if sb.is_element_visible(EMAIL_SEL):
+            return True
+        screenshot(sb, f"logout_verify_failed_{int(time.time())}.png")
+        return False
+    except Exception as e:
+        print(f"⚠️ 退出异常：{e}")
+        screenshot(sb, f"logout_error_{int(time.time())}.png")
+        return False
+
+
 def _post_login_visit_then_logout(sb: SB) -> Tuple[Optional[str], bool, bool]:
     server_id, entered_ok = _find_server_id_and_go_server_page(sb)
     if not entered_ok:
-        return server_id, False, False
+        # 服务器页没进去也要退出，避免通知误报“退出失败”（此前是根本没执行退出）
+        return server_id, False, _do_logout(sb)
 
     stay1 = random.randint(4, 6)
     print(f"⏳ 服务器页停留 {stay1} 秒...")
@@ -210,29 +272,13 @@ def _post_login_visit_then_logout(sb: SB) -> Tuple[Optional[str], bool, bool]:
         sb.wait_for_element_visible("body", timeout=30)
     except Exception:
         screenshot(sb, f"back_home_failed_{int(time.time())}.png")
-        return server_id, True, False
+        return server_id, True, _do_logout(sb)
 
     stay2 = random.randint(3, 5)
     print(f"⏳ 首页停留 {stay2} 秒...")
     time.sleep(stay2)
 
-    # 直接访问 /logout URL
-    try:
-        print(f"🚪 退出：{LOGOUT_URL}")
-        sb.open(LOGOUT_URL)
-        time.sleep(2)
-        url_now = (sb.get_current_url() or "").lower()
-        if "/login" in url_now or "/logout" in url_now:
-            return server_id, True, True
-        # 兜底：检查登录表单是否出现
-        if sb.is_element_visible(EMAIL_SEL):
-            return server_id, True, True
-        screenshot(sb, f"logout_verify_failed_{int(time.time())}.png")
-        return server_id, True, False
-    except Exception as e:
-        print(f"⚠️ 退出异常：{e}")
-        screenshot(sb, f"logout_error_{int(time.time())}.png")
-        return server_id, True, False
+    return server_id, True, _do_logout(sb)
 
 
 def login_then_flow_one_account(email: str, password: str) -> Tuple[str, Optional[str], bool, str, Optional[str], bool, bool]:
