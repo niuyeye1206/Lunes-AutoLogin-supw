@@ -159,26 +159,35 @@ def _is_logged_in(sb: SB) -> Tuple[bool, Optional[str]]:
     return False, welcome_text
 
 
-ANNOUNCEMENT_GOT_IT_XPATH = 'xpath=//button[contains(normalize-space(.), "Got it")]'
-
-
 def _dismiss_announcement(sb: SB) -> bool:
     """关闭登录后弹出的公告弹窗（如 2026-12-17 的公告）。
 
     弹窗不关，背景页被遮罩，服务器卡片 wait_for_element_visible 超时，
     表现为 server_id 未提取到 / 服务器页未确认。
+    Got it 不一定是 <button>，按文本用 JS 点击任意可点元素，并等弹窗出现。
     """
-    for _ in range(3):
+    for _ in range(8):
         try:
-            if sb.is_element_visible(ANNOUNCEMENT_GOT_IT_XPATH):
-                print("📢 检测到公告弹窗，点击 Got it 关闭")
-                sb.click(ANNOUNCEMENT_GOT_IT_XPATH)
+            clicked = sb.execute_script(
+                "const els=Array.from(document.querySelectorAll('button,a,[role=\"button\"],div,span'));"
+                "const el=els.find(e=>(e.innerText||'').trim()==='Got it');"
+                "if(el){el.click();return el.tagName;}"
+                "return '';"
+            )
+            if clicked:
+                print(f"📢 已关闭公告弹窗（Got it, <{str(clicked).lower()}>)")
                 time.sleep(1.5)
                 return True
+            has_announcement = sb.execute_script(
+                "return /ANNOUNCEMENT/.test(document.body ? document.body.innerText : '');"
+            )
+            if not has_announcement:
+                return False
         except Exception as e:
             print(f"⚠️ 关闭公告弹窗异常：{e}")
             return False
         time.sleep(1)
+    print("⚠️ 公告弹窗仍在，Got it 未能点击")
     return False
 
 
@@ -200,8 +209,9 @@ def _find_server_id_and_go_server_page(sb: SB) -> Tuple[Optional[str], bool]:
         _dismiss_announcement(sb)
         try:
             href = sb.execute_script(
-                "const a=document.querySelector('a[href^=\"/servers/\"]');"
-                "return a ? a.getAttribute('href') : '';"
+                "const hs=Array.from(document.querySelectorAll('a[href^=\"/servers/\"]'))"
+                ".map(a=>a.getAttribute('href'));"
+                "return hs.find(h=>/^\\/servers\\/\\d+/.test(h)) || '';"
             ) or ""
             if href:
                 print(f"🧭 DOM 兜底提取到服务器链接：{href}")
